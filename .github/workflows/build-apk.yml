@@ -1,11 +1,9 @@
 name: Gerar APK
 
-# Roda sozinho quando você salva o LINK-DO-SERVIDOR.txt ou mexe no app,
-# e também manualmente: aba Actions > Gerar APK > Run workflow.
 on:
   push:
     paths:
-      - "aplicativo-android/**"
+      - "aplicativo_android.zip"
       - "LINK-DO-SERVIDOR.txt"
       - ".github/workflows/gerar-apk.yml"
   workflow_dispatch:
@@ -13,17 +11,27 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+    steps:
+      - name: Baixar arquivos do repositório
+        uses: actions/checkout@v4
+
+      - name: Extrair aplicativo Android
+        run: |
+          mkdir aplicativo-android
+          unzip -o aplicativo_android.zip -d aplicativo-android
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
