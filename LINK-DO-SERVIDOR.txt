@@ -5,7 +5,7 @@
 # Regras:
 #   - tem que começar com https://
 #   - sem barra no final
-#   - se o site estiver numa pasta, inclua a pasta:  https://meusite.com.br/licenca
+#   - se o site estiver numa pasta, inclua a pasta:  https://gerador.harpiabanner.shop/licenca
 #
 # Depois de salvar, o GitHub gera o APK novo sozinho (aba Actions).
 # Linhas começadas com # são ignoradas.
