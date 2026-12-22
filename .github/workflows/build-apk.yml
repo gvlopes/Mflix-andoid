@@ -3,7 +3,7 @@ name: Gerar APK
 on:
   push:
     paths:
-      - "aplicativo_android.zip"
+      - "aplicativo-android.zip"
       - "LINK-DO-SERVIDOR.txt"
       - ".github/workflows/gerar-apk.yml"
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
       - name: Extrair aplicativo Android
         run: |
           mkdir aplicativo-android
-          unzip -o aplicativo_android.zip -d aplicativo-android
+          unzip -o aplicativo-android.zip -d aplicativo-android
 
       - name: Configurar Java
         uses: actions/setup-java@v4
