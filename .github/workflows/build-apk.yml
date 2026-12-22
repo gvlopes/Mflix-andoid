@@ -1,4 +1,4 @@
-name: Gerar APK
+name: Gerar APK Android
 
 on:
   push:
@@ -14,30 +14,39 @@ permissions:
 
 jobs:
   build:
-    name: Gerar APK Android
+    name: Gerar APK
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Baixar o repositório
+      # 1. Baixar repositório
       - name: Baixar arquivos
         uses: actions/checkout@v4
 
-      # 2. Conferir o ZIP
-      - name: Verificar arquivo ZIP
+      # 2. Conferir arquivos
+      - name: Verificar arquivos necessários
         run: |
-          if [ ! -f "aplicativo-android.zip" ]; then
-            echo "ERRO: aplicativo-android.zip não encontrado"
-            ls -la
+          test -f aplicativo-android.zip || {
+            echo "ERRO: ZIP não encontrado"
             exit 1
-          fi
+          }
 
-      # 3. Extrair aplicativo
+          test -f LINK-DO-SERVIDOR.txt || {
+            echo "ERRO: LINK-DO-SERVIDOR.txt não encontrado"
+            exit 1
+          }
+
+          echo "Arquivos encontrados!"
+          echo "Conteúdo do arquivo do servidor:"
+          cat LINK-DO-SERVIDOR.txt
+
+      # 3. Extrair projeto
       - name: Extrair aplicativo Android
         run: |
           mkdir -p aplicativo-android
           unzip -o aplicativo-android.zip -d aplicativo-android
-          echo "Arquivos extraídos:"
-          find aplicativo-android -maxdepth 3 -type f | head -50
+
+          echo "Estrutura extraída:"
+          find aplicativo-android -maxdepth 4 -type f | head -80
 
       # 4. Configurar Java
       - name: Configurar Java 17
@@ -46,12 +55,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # 5. Configurar Android SDK sem setup-android
+      # 5. Configurar SDK
       - name: Configurar Android SDK
         run: |
-          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
-
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
 
@@ -63,8 +69,6 @@ jobs:
             exit 1
           fi
 
-          echo "SDK Manager encontrado: $SDKMANAGER"
-
           yes | "$SDKMANAGER" --licenses || true
 
           "$SDKMANAGER" \
@@ -72,35 +76,40 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-          echo "Android SDK configurado!"
-
       # 6. Configurar Gradle
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      # 7. Localizar projeto
-      - name: Localizar projeto Android
+      # 7. Localizar projeto e copiar servidor
+      - name: Preparar projeto Android
         run: |
-          find aplicativo-android \
+          SETTINGS_FILE=$(find aplicativo-android \
             \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -print
+            -print -quit)
 
-      # 8. Compilar aplicativo
-      - name: Compilar APK Release
-        run: |
-          PROJECT_DIR=$(dirname "$(find aplicativo-android \
-            \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -print -quit)")
-
-          if [ "$PROJECT_DIR" = "." ] || [ -z "$PROJECT_DIR" ]; then
-            echo "ERRO: Projeto Gradle não encontrado!"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERRO: settings.gradle não encontrado!"
             exit 1
           fi
 
-          echo "Projeto encontrado em: $PROJECT_DIR"
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
 
+          echo "Projeto encontrado: $PROJECT_DIR"
+
+          echo "Copiando LINK-DO-SERVIDOR.txt..."
+          cp "$GITHUB_WORKSPACE/LINK-DO-SERVIDOR.txt" \
+             "$PROJECT_DIR/LINK-DO-SERVIDOR.txt"
+
+          echo "Conferindo arquivo:"
+          cat "$PROJECT_DIR/LINK-DO-SERVIDOR.txt"
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      # 8. Compilar APK
+      - name: Compilar APK Release
+        run: |
           cd "$PROJECT_DIR"
 
           if [ -f "./gradlew" ]; then
@@ -110,16 +119,16 @@ jobs:
             gradle assembleRelease --no-daemon
           fi
 
-      # 9. Conferir APK
+      # 9. Conferir resultado
       - name: Verificar APK gerado
         run: |
-          find aplicativo-android -type f -name "*.apk"
+          find "$PROJECT_DIR" -type f -name "*.apk"
 
-      # 10. Disponibilizar download
+      # 10. Disponibilizar APK
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: VeloPlay-APK
-          path: aplicativo-android/**/build/outputs/apk/release/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 90
