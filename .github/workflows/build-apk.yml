@@ -14,15 +14,13 @@ permissions:
 
 jobs:
   build:
-    name: Gerar APK
+    name: Gerar APK VeloPlay
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Baixar repositório
-      - name: Baixar arquivos
+      - name: Baixar arquivos do repositório
         uses: actions/checkout@v4
 
-      # 2. Conferir arquivos
       - name: Verificar arquivos necessários
         run: |
           test -f aplicativo-android.zip || {
@@ -31,41 +29,29 @@ jobs:
           }
 
           test -f LINK-DO-SERVIDOR.txt || {
-            echo "ERRO: LINK-DO-SERVIDOR.txt não encontrado"
+            echo "ERRO: LINK DO SERVIDOR não encontrado"
             exit 1
           }
 
-          echo "Arquivos encontrados!"
-          echo "Conteúdo do arquivo do servidor:"
-          cat LINK-DO-SERVIDOR.txt
-
-      # 3. Extrair projeto
       - name: Extrair aplicativo Android
         run: |
           mkdir -p aplicativo-android
           unzip -o aplicativo-android.zip -d aplicativo-android
+          echo "ZIP extraído com sucesso!"
 
-          echo "Estrutura extraída:"
-          find aplicativo-android -maxdepth 4 -type f | head -80
-
-      # 4. Configurar Java
       - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      # 5. Configurar SDK
       - name: Configurar Android SDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
-
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
             -type f -name sdkmanager | head -n 1)
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERRO: sdkmanager não encontrado"
+            echo "ERRO: SDK Manager não encontrado"
             exit 1
           fi
 
@@ -73,24 +59,23 @@ jobs:
 
           "$SDKMANAGER" \
             "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+            "platforms;android-34" \
+            "build-tools;34.0.0"
 
-      # 6. Configurar Gradle
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      # 7. Localizar projeto e copiar servidor
-      - name: Preparar projeto Android
+      - name: Preparar projeto e endereço do servidor
+        shell: bash
         run: |
           SETTINGS_FILE=$(find aplicativo-android \
             \( -name settings.gradle -o -name settings.gradle.kts \) \
             -print -quit)
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERRO: settings.gradle não encontrado!"
+            echo "ERRO: Projeto Gradle não encontrado"
             exit 1
           fi
 
@@ -98,34 +83,53 @@ jobs:
 
           echo "Projeto encontrado: $PROJECT_DIR"
 
-          echo "Copiando LINK-DO-SERVIDOR.txt..."
-          cp "$GITHUB_WORKSPACE/LINK-DO-SERVIDOR.txt" \
-             "$PROJECT_DIR/LINK-DO-SERVIDOR.txt"
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERRO: app/build.gradle.kts não encontrado"
+            exit 1
+          fi
 
-          echo "Conferindo arquivo:"
-          cat "$PROJECT_DIR/LINK-DO-SERVIDOR.txt"
+          SERVER_URL=$(grep -vE '^[[:space:]]*(#|$)' \
+            LINK-DO-SERVIDOR.txt | head -n 1 | tr -d '\r' | xargs)
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          if [[ ! "$SERVER_URL" =~ ^https:// ]] || \
+             [[ "$SERVER_URL" == *"SEU-DOMINIO"* ]]; then
+            echo "ERRO: Endereço HTTPS inválido: $SERVER_URL"
+            exit 1
+          fi
 
-      # 8. Compilar APK
+          echo "Endereço HTTPS validado!"
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "SERVER_URL=$SERVER_URL" >> "$GITHUB_ENV"
+
+          if [ ! -f "$PROJECT_DIR/veloplay.jks" ]; then
+            echo "ERRO: Arquivo veloplay.jks não encontrado na raiz do projeto."
+            exit 1
+          fi
+
       - name: Compilar APK Release
         run: |
           cd "$PROJECT_DIR"
 
+          echo "Compilando VeloPlay..."
+
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
-            ./gradlew assembleRelease --no-daemon
+            ./gradlew assembleRelease \
+              --no-daemon \
+              -PserverUrl="$SERVER_URL"
           else
-            gradle assembleRelease --no-daemon
+            gradle assembleRelease \
+              --no-daemon \
+              -PserverUrl="$SERVER_URL"
           fi
 
-      # 9. Conferir resultado
       - name: Verificar APK gerado
         run: |
+          echo "Procurando APK..."
           find "$PROJECT_DIR" -type f -name "*.apk"
 
-      # 10. Disponibilizar APK
-      - name: Guardar APK
+      - name: Disponibilizar APK para download
         uses: actions/upload-artifact@v4
         with:
           name: VeloPlay-APK
