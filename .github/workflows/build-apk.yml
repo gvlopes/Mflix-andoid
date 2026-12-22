@@ -6,22 +6,37 @@ on:
       - "aplicativo-android.zip"
       - "LINK-DO-SERVIDOR.txt"
       - ".github/workflows/gerar-apk.yml"
+
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Compilar aplicativo Android
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar arquivos do repositório
         uses: actions/checkout@v4
 
+      - name: Verificar ZIP
+        run: |
+          if [ ! -f "aplicativo-android.zip" ]; then
+            echo "ERRO: ZIP não encontrado!"
+            ls -la
+            exit 1
+          fi
+
       - name: Extrair aplicativo Android
         run: |
-          mkdir aplicativo-android
+          mkdir -p aplicativo-android
           unzip -o aplicativo-android.zip -d aplicativo-android
+          echo "Arquivos extraídos:"
+          ls -la aplicativo-android
 
-      - name: Configurar Java
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,18 +45,36 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Instalar ferramentas Android
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      - name: Compilar o APK
-        working-directory: aplicativo-android
-        run: gradle assembleRelease --no-daemon
+      - name: Localizar projeto Gradle
+        run: |
+          find aplicativo-android -name settings.gradle -o -name settings.gradle.kts
 
-      - name: Guardar o APK
+      - name: Compilar APK Release
+        working-directory: aplicativo-android
+        run: |
+          gradle assembleRelease --no-daemon
+
+      - name: Verificar APK
+        run: |
+          find aplicativo-android -type f -name "*.apk"
+
+      - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: veloplay-license-apk
-          path: aplicativo-android/app/build/outputs/apk/release/*.apk
+          name: VeloPlay-APK
+          path: aplicativo-android/**/build/outputs/apk/release/*.apk
+          if-no-files-found: error
           retention-days: 90
