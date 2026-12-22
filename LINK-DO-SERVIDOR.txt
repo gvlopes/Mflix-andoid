@@ -1,0 +1,13 @@
+# ============================================================
+#  LINK DO SERVIDOR  (o endereço do seu site de licenças)
+# ============================================================
+# Troque a linha abaixo pelo endereço onde você colocou a pasta "site" na sua hospedagem.
+# Regras:
+#   - tem que começar com https://
+#   - sem barra no final
+#   - se o site estiver numa pasta, inclua a pasta:  https://meusite.com.br/licenca
+#
+# Depois de salvar, o GitHub gera o APK novo sozinho (aba Actions).
+# Linhas começadas com # são ignoradas.
+
+https://gerador.harpiabanner.shop
