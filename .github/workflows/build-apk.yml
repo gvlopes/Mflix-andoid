@@ -63,6 +63,10 @@ jobs:
 
       - name: Instalar o Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # vazio = não tenta instalar o pacote "tools" (que não existe mais e
+          # derrubava o build). Só aceita as licenças; o Gradle baixa o resto.
+          packages: ""
 
       - name: Instalar o Gradle
         uses: gradle/actions/setup-gradle@v4
