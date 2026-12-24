@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       panel_url:
-        description: "Endereço do painel (ex.: https://painel.seudominio.com)"
+        description: "Endereço do painel (ex.: https://gerador.harpiabanner.shop)"
         required: true
 jobs:
   apk:
