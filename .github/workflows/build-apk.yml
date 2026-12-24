@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extrair código-fonte
-        run: unzip -q codigo-fonte.zip -d src
+      - name: Extrair app
+        run: unzip -q app.zip -d src
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
