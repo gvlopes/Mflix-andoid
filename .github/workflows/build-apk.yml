@@ -1,87 +1,30 @@
-name: Gerar APK
-
-# COMO FUNCIONA
-#   1. Você compacta TODO o código-fonte do app em um único arquivo .zip
-#      (o nome pode ser "codigo-fonte.zip").
-#   2. Envia esse .zip para a raiz do repositório (Add file > Upload files).
-#   3. O GitHub descompacta, compila e deixa o APK pronto em
-#      Actions > (última execução) > Artifacts > veloplay-license-apk.
-#
-# Também dá para rodar na mão: Actions > Gerar APK > Run workflow.
-
+name: Gerar APK GSPlay
 on:
-  push:
-    paths:
-      - "*.zip"
-      - ".github/workflows/gerar-apk.yml"
   workflow_dispatch:
-
+    inputs:
+      panel_url:
+        description: "Endereço do painel (ex.: https://painel.seudominio.com)"
+        required: true
 jobs:
-  build:
+  apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar o repositório
-        uses: actions/checkout@v4
-
-      - name: Achar e descompactar o ZIP do código-fonte
-        id: unzip
-        run: |
-          set -e
-          if [ -f codigo-fonte.zip ]; then
-            ZIP="codigo-fonte.zip"
-          else
-            ZIP="$(ls -t ./*.zip 2>/dev/null | head -n 1 || true)"
-          fi
-          if [ -z "$ZIP" ]; then
-            echo "::error::Nenhum arquivo .zip encontrado na raiz do repositório. Envie o codigo-fonte.zip."
-            exit 1
-          fi
-          echo "Usando o zip: $ZIP"
-          rm -rf "$RUNNER_TEMP/src"
-          mkdir -p "$RUNNER_TEMP/src"
-          unzip -q "$ZIP" -d "$RUNNER_TEMP/src"
-
-          # O projeto Android é a pasta que tem o settings.gradle(.kts)
-          SETTINGS="$(find "$RUNNER_TEMP/src" -maxdepth 4 \( -name settings.gradle.kts -o -name settings.gradle \) -not -path '*/__MACOSX/*' | head -n 1)"
-          if [ -z "$SETTINGS" ]; then
-            echo "::error::Não achei o settings.gradle.kts dentro do zip. Compacte a pasta do aplicativo inteira (aplicativo-android)."
-            exit 1
-          fi
-          DIR="$(dirname "$SETTINGS")"
-          echo "Projeto Android em: $DIR"
-          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-
-          if grep -rq "SEU-DOMINIO" "$DIR" --include=ServerConfig.kt; then
-            echo "::warning::O link do servidor ainda está como SEU-DOMINIO.com no ServerConfig.kt. O APK vai abrir, mas não vai conseguir falar com o seu site."
-          fi
-
-      - name: Instalar o Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - name: Extrair código-fonte
+        run: unzip -q codigo-fonte.zip -d src
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Instalar o Android SDK
-        uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v3
         with:
-          # vazio = não tenta instalar o pacote "tools" (que não existe mais e
-          # derrubava o build). Só aceita as licenças; o Gradle baixa o resto.
-          packages: ""
-
-      - name: Instalar o Gradle
-        uses: gradle/actions/setup-gradle@v4
+          gradle-version: "8.9"
+      - name: Compilar
+        working-directory: src
+        env:
+          PANEL_URL: ${{ inputs.panel_url }}
+        run: gradle assembleRelease -PpanelUrl="$PANEL_URL" --no-daemon
+      - uses: actions/upload-artifact@v4
         with:
-          gradle-version: "8.7"
-
-      - name: Compilar o APK
-        working-directory: ${{ steps.unzip.outputs.dir }}
-        run: |
-          if [ -x ./gradlew ]; then ./gradlew assembleRelease --no-daemon; else gradle assembleRelease --no-daemon; fi
-
-      - name: Guardar o APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: veloplay-license-apk
-          path: ${{ steps.unzip.outputs.dir }}/app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 90
+          name: GSPlay-APK
+          path: src/app/build/outputs/apk/release/*.apk
