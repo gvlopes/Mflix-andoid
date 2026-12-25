@@ -3,28 +3,136 @@ on:
   workflow_dispatch:
     inputs:
       panel_url:
-        description: "Endereço do painel (ex.: https://gerador.harpiabanner.shop)"
-        required: true
+        description: "Endereço do painel (ex.: https://painel.seudominio.com)"
+        required: false
 jobs:
   apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Extrair app
-        run: unzip -q app.zip -d src
+
+      - name: Localizar o projeto GSPlay
+        run: |
+          cat > "$RUNNER_TEMP/achar.py" <<'PY'
+          import io, os, shutil, sys, zipfile
+          MARK = "app/src/main/java/com/gsplay/app/MainActivity.java"
+          dest = os.path.join(os.environ["RUNNER_TEMP"], "gsplay")
+          found = []  # (versao, origem, tipo, prefixo, dados)
+
+          def number(text):
+              try: return int(text.strip())
+              except Exception: return 0
+
+          def scan_zip(data, label, depth=0):
+              try: z = zipfile.ZipFile(io.BytesIO(data))
+              except Exception: return
+              names = z.namelist()
+              for n in names:
+                  if n.endswith(MARK) and "__MACOSX" not in n:
+                      pre = n[:-len(MARK)]
+                      v = number(z.read(pre + "VERSAO-GSPLAY.txt").decode()) if pre + "VERSAO-GSPLAY.txt" in names else 0
+                      found.append((v, label, "zip", pre, data))
+                  elif n.lower().endswith(".zip") and depth < 2:
+                      scan_zip(z.read(n), label + " > " + n, depth + 1)
+
+          for root, dirs, files in os.walk("."):
+              dirs[:] = [d for d in dirs if d != ".git"]
+              p = os.path.join(root, MARK)
+              if os.path.isfile(p):
+                  vf = os.path.join(root, "VERSAO-GSPLAY.txt")
+                  v = number(open(vf).read()) if os.path.isfile(vf) else 0
+                  found.append((v, root, "dir", root, None))
+              for f in files:
+                  if f.lower().endswith(".zip"):
+                      scan_zip(open(os.path.join(root, f), "rb").read(), os.path.join(root, f))
+
+          if not found:
+              print("::error::Não achei o projeto GSPlay. Envie o arquivo codigo-fonte.zip na raiz do repositório.")
+              print("Arquivos na raiz:", os.listdir("."))
+              sys.exit(1)
+          v, label, kind, pre, data = max(found, key=lambda x: x[0])
+          print("Usando:", label, "versão", v)
+          if kind == "dir":
+              shutil.copytree(pre, dest, ignore=shutil.ignore_patterns(".git", "*.zip"))
+          else:
+              z = zipfile.ZipFile(io.BytesIO(data))
+              for n in z.namelist():
+                  rel = n[len(pre):]
+                  if not n.startswith(pre) or n.endswith("/") or not rel or ".." in rel.split("/") or rel.startswith("/"):
+                      continue
+                  out = os.path.join(dest, rel)
+                  os.makedirs(os.path.dirname(out), exist_ok=True)
+                  open(out, "wb").write(z.read(n))
+          for need in ("settings.gradle", "app/build.gradle", "app/gsplay.jks"):
+              if not os.path.isfile(os.path.join(dest, need)):
+                  print("::error::Projeto incompleto, falta " + need + ". Envie o codigo-fonte.zip original de novo.")
+                  sys.exit(1)
+          PY
+          python3 "$RUNNER_TEMP/achar.py"
+
+      - name: Conferir o endereço do painel
+        env:
+          INPUT_URL: ${{ inputs.panel_url }}
+          VAR_URL: ${{ vars.PANEL_URL }}
+        run: |
+          URL="${INPUT_URL:-$VAR_URL}"
+          URL="$(printf '%s' "$URL" | tr -d '[:space:]')"
+          URL="${URL%%\?*}"
+          URL="${URL%/install.php}"; URL="${URL%/login.php}"; URL="${URL%/index.php}"
+          while [ "${URL%/}" != "$URL" ]; do URL="${URL%/}"; done
+          if [ -n "$URL" ] && ! printf '%s' "$URL" | grep -qiE '^https?://'; then URL="https://$URL"; fi
+          if ! printf '%s' "$URL" | grep -qE '^[Hh][Tt][Tt][Pp][Ss]?://[A-Za-z0-9._~:/-]+$'; then
+            echo "::error::Informe o endereço do painel no campo panel_url (ex.: https://painel.seudominio.com)"
+            exit 1
+          fi
+          echo "PANEL=$URL" >> "$GITHUB_ENV"
+          echo "Painel: $URL"
+
+      - name: Usar a logo do painel como ícone
+        run: |
+          RES="$RUNNER_TEMP/gsplay/app/src/main/res"
+          TMP="$RUNNER_TEMP/icone"; mkdir -p "$TMP"
+          if curl -fsSL --max-time 30 "$PANEL/api/brand.php?img=logo" -o "$TMP/logo" \
+             && command -v convert >/dev/null \
+             && convert "$TMP/logo[0]" -resize 512x512 -background none -gravity center -extent 512x512 "PNG32:$TMP/logo.png" \
+             && convert "$TMP/logo.png" -resize 192x192 "PNG32:$TMP/icon.png" \
+             && convert -size 640x360 'xc:#040a16' \( "$TMP/logo.png" -resize 320x320 \) -gravity center -composite "PNG24:$TMP/banner.png"; then
+            cp "$TMP/logo.png" "$RES/drawable-nodpi/logo.png"
+            cp "$TMP/icon.png" "$RES/mipmap-xxxhdpi/ic_launcher.png"
+            cp "$TMP/banner.png" "$RES/drawable-nodpi/banner.png"
+            echo "Ícone do painel aplicado."
+          else
+            echo "::warning::Não consegui baixar a logo do painel. Usando o ícone que já vem no projeto."
+          fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v3
+
+      - name: Preparar o Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKM" ]; then
+            yes | "$SDKM" --licenses >/dev/null || true
+            "$SDKM" "platforms;android-34" "build-tools;34.0.0" >/dev/null || true
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
       - name: Compilar
-        working-directory: src
-        env:
-          PANEL_URL: ${{ inputs.panel_url }}
-        run: gradle assembleRelease -PpanelUrl="$PANEL_URL" --no-daemon
+        run: |
+          cd "$RUNNER_TEMP/gsplay"
+          gradle assembleRelease -PpanelUrl="$PANEL" --no-daemon --stacktrace \
+            || { echo "Tentando de novo em 30 s..."; sleep 30; gradle assembleRelease -PpanelUrl="$PANEL" --no-daemon --stacktrace --refresh-dependencies; }
+          mkdir -p "$GITHUB_WORKSPACE/saida"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/saida/GSPlay.apk"
+
       - uses: actions/upload-artifact@v4
         with:
           name: GSPlay-APK
-          path: src/app/build/outputs/apk/release/*.apk
+          path: saida/GSPlay.apk
+          if-no-files-found: error
